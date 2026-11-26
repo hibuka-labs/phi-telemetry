@@ -175,6 +175,11 @@ pub(crate) fn build_turn_metrics(ctx: &TurnContext) -> TurnMetrics {
         .as_ref()
         .and_then(|u| u.reasoning_tokens)
         .unwrap_or(0) as u64;
+    let cache_read_tokens = ctx
+        .usage
+        .as_ref()
+        .and_then(|u| u.cache_read_tokens)
+        .unwrap_or(0) as u64;
 
     let duration_ms = ctx.duration_ms;
 
@@ -193,6 +198,7 @@ pub(crate) fn build_turn_metrics(ctx: &TurnContext) -> TurnMetrics {
     turn.llm_duration_ms = ctx.llm_duration_ms;
     turn.tool_duration_ms = ctx.tool_duration_ms;
     turn.input_tokens = input_tokens;
+    turn.cache_read_tokens = cache_read_tokens;
     turn.output_tokens = output_tokens;
     turn.thinking_tokens = thinking_tokens;
     turn.thinking_bytes = ctx.thinking_bytes;
@@ -319,6 +325,23 @@ mod tests {
         let turn = build_turn_metrics(&ctx);
         assert_eq!(turn.custom["silent_retries"], serde_json::json!(2));
         assert_eq!(turn.custom["integrity_failures"], serde_json::json!(3));
+    }
+
+    /// Per-call cache reads land in the turn record so context peaks are
+    /// reconstructable as `input_tokens + cache_read_tokens`.
+    #[test]
+    fn build_turn_metrics_carries_cache_read_tokens() {
+        let mut ctx = make_ctx(1, RunOutcome::Completed, vec![]);
+        ctx.usage = Some(agent_base::llm::UsageInfo {
+            prompt_tokens: Some(100),
+            completion_tokens: Some(10),
+            total_tokens: Some(110),
+            reasoning_tokens: None,
+            cache_read_tokens: Some(4200),
+        });
+        let turn = build_turn_metrics(&ctx);
+        assert_eq!(turn.input_tokens, 100);
+        assert_eq!(turn.cache_read_tokens, 4200);
     }
 
     #[test]

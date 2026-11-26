@@ -58,6 +58,11 @@ pub struct TurnMetrics {
     pub llm_calls: u32,
     pub input_tokens: u64,
     pub output_tokens: u64,
+    /// Prompt tokens served from the provider's prefix cache. Context
+    /// footprint of the call ≈ `input_tokens + cache_read_tokens` — that sum
+    /// is how per-call context peaks are reconstructed from a session ledger.
+    #[serde(default)]
+    pub cache_read_tokens: u64,
     #[serde(default)]
     pub thinking_tokens: u64,
     /// Byte length of reasoning/thinking content (always available, even when
@@ -112,6 +117,7 @@ impl TurnMetrics {
             llm_calls: 1,
             input_tokens: 0,
             output_tokens: 0,
+            cache_read_tokens: 0,
             thinking_tokens: 0,
             thinking_bytes: 0,
             model,
@@ -604,6 +610,7 @@ mod tests {
             output_tokens: 300,
             thinking_tokens: 0,
             thinking_bytes: 0,
+            cache_read_tokens: 0,
             model: "claude-sonnet".to_string(),
             tool_call_count: 1,
             tools_used: vec!["shell".to_string()],
@@ -650,6 +657,7 @@ mod tests {
                 output_tokens: 300,
                 thinking_tokens: 0,
                 thinking_bytes: 0,
+                cache_read_tokens: 0,
                 model: "claude-sonnet".to_string(),
                 tool_call_count: 1,
                 tools_used: vec!["shell".to_string()],
@@ -693,6 +701,7 @@ mod tests {
             output_tokens: 80,
             thinking_tokens: 0,
             thinking_bytes: 43,
+            cache_read_tokens: 0,
             model: "mimo-v2.5-pro".to_string(),
             tool_call_count: 0,
             tools_used: vec![],
@@ -722,6 +731,7 @@ mod tests {
             output_tokens: 131,
             thinking_tokens: 0,
             thinking_bytes: 86,
+            cache_read_tokens: 0,
             model: "mimo-v2.5-pro".to_string(),
             tool_call_count: 0,
             tools_used: vec![],
