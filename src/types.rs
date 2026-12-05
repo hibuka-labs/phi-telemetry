@@ -152,6 +152,12 @@ pub struct SessionMetrics {
     // LLM summary
     pub model: String,
     pub total_input_tokens: u64,
+    /// Cache-hit input, summed separately (missing until 2026-12-05: turn
+    /// rows carried it while the session total silently dropped it — the
+    /// P1-vs-P3 token comparison noticed a 10x gap). A call's input footprint
+    /// is `total_input_tokens + total_cache_read_tokens`.
+    #[serde(default)]
+    pub total_cache_read_tokens: u64,
     pub total_output_tokens: u64,
     #[serde(default)]
     pub total_thinking_tokens: u64,
@@ -219,6 +225,7 @@ impl SessionMetrics {
             created_at: chrono::Utc::now().to_rfc3339(),
             model,
             total_input_tokens: 0,
+            total_cache_read_tokens: 0,
             total_output_tokens: 0,
             total_thinking_tokens: 0,
             total_thinking_bytes: 0,
@@ -251,6 +258,7 @@ impl SessionMetrics {
     pub fn append_turn(&mut self, turn: TurnMetrics) {
         self.total_turns += 1;
         self.total_input_tokens += turn.input_tokens;
+        self.total_cache_read_tokens += turn.cache_read_tokens;
         self.total_output_tokens += turn.output_tokens;
         self.total_thinking_tokens += turn.thinking_tokens;
         self.total_thinking_bytes += turn.thinking_bytes;
@@ -365,6 +373,7 @@ impl SessionMetrics {
     /// function of the turn list).
     fn rebuild_aggregates(&mut self) {
         self.total_input_tokens = 0;
+        self.total_cache_read_tokens = 0;
         self.total_output_tokens = 0;
         self.total_thinking_tokens = 0;
         self.total_thinking_bytes = 0;
@@ -490,6 +499,34 @@ mod tests {
     #[test]
     fn test_percentile_empty() {
         assert_eq!(percentile_from_sorted(&[], 50.0), 0);
+    }
+
+    /// protects: the session total carries cache reads (2026-12-05 — turn rows
+    /// had them while the session total silently dropped them: the P1-vs-P3
+    /// token comparison saw a 10x gap in one task's input footprint).
+    /// fails_when: `append_turn` or `rebuild_aggregates` forgets the cache
+    /// column again. why_new=the aggregate is newly pinned.
+    #[test]
+    fn session_totals_carry_cache_read_tokens() {
+        let mut s = SessionMetrics::new("s".into(), "".into(), "m".into());
+        let mut t = turn(1, "2026-12-05T12:00:00Z", 1000, "m");
+        t.cache_read_tokens = 4200;
+        s.append_turn(t);
+        let mut t2 = turn(2, "2026-12-05T12:01:00Z", 1000, "m");
+        t2.cache_read_tokens = 800;
+        s.append_turn(t2);
+        assert_eq!(s.total_input_tokens, 200);
+        assert_eq!(
+            s.total_cache_read_tokens, 5000,
+            "the cache column must reach the session total"
+        );
+        // The rebuild path (merge) must agree with the incremental one.
+        let mut other = SessionMetrics::new("s".into(), "".into(), "m".into());
+        let mut t3 = turn(3, "2026-12-05T12:02:00Z", 1000, "m");
+        t3.cache_read_tokens = 300;
+        other.append_turn(t3);
+        s.merge_turns(&other);
+        assert_eq!(s.total_cache_read_tokens, 5300, "rebuild keeps cache too");
     }
 
     /// Helper: one turn with the given number/timestamp/duration/model.
