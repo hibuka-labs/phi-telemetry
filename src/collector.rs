@@ -217,13 +217,14 @@ pub(crate) fn build_turn_metrics(ctx: &TurnContext) -> TurnMetrics {
     // Session-lifetime counters ride the custom map (the extension point the
     // product already uses for its own counters). They are session-lifetime
     // running totals, so the last turn's value is the session's total — the
-    // question "how many corrupt rounds did this session absorb, and how many
-    // results were withheld for size?" is answerable from session_metrics.json
-    // alone.
+    // question "how many corrupt rounds did this session absorb, how many
+    // results were withheld for size, and how much did the agent spin?" is
+    // answerable from session_metrics.json alone.
     turn.custom = json!({
         "silent_retries": ctx.silent_retries,
         "integrity_failures": ctx.integrity_failures,
         "withheld_count": ctx.withheld_count,
+        "churn_count": ctx.churn_count,
     });
 
     turn
@@ -313,6 +314,7 @@ mod tests {
             silent_retries: 0,
             integrity_failures: 0,
             withheld_count: 0,
+            churn_count: 0,
         }
     }
 
@@ -331,6 +333,17 @@ mod tests {
         assert_eq!(turn.custom["silent_retries"], serde_json::json!(2));
         assert_eq!(turn.custom["integrity_failures"], serde_json::json!(3));
         assert_eq!(turn.custom["withheld_count"], serde_json::json!(5));
+    }
+
+    /// The churn count reaches the session metrics (custom map) so "how much
+    /// did the agent spin this session" is answerable after the fact — the
+    /// same session-lifetime face as the withheld tally above.
+    #[test]
+    fn build_turn_metrics_carries_churn_count() {
+        let mut ctx = make_ctx(1, RunOutcome::Completed, vec![]);
+        ctx.churn_count = 5;
+        let turn = build_turn_metrics(&ctx);
+        assert_eq!(turn.custom["churn_count"], serde_json::json!(5));
     }
 
     /// Per-call cache reads land in the turn record so context peaks are
