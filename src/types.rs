@@ -288,8 +288,16 @@ impl SessionMetrics {
         self.total_plan_updates += turn.plan_updates;
         self.total_approvals += turn.approval_count;
 
-        // Average turn duration
-        self.avg_turn_ms = self.total_duration_ms / self.total_turns as u64;
+        // Average turn duration — a cancelled turn carries its unwind tail
+        // (a run-level timeout lands mid-turn and pads the wall clock), so
+        // the average counts only turns that ended on their own.
+        let (dur, cnt) = self
+            .turns
+            .iter()
+            .filter(|t| !matches!(t.outcome, TurnOutcome::Cancelled))
+            .map(|t| (t.duration_ms, 1u64))
+            .fold((0u64, 0u64), |(a, x), (b, y)| (a + b, x + y));
+        self.avg_turn_ms = if cnt > 0 { dur / cnt } else { 0 };
 
         // Update model to the most frequently used one
         {
@@ -566,7 +574,7 @@ mod tests {
         assert_eq!(base.total_input_tokens, 300);
         assert_eq!(base.total_output_tokens, 30);
         assert_eq!(base.total_duration_ms, 6000);
-        assert_eq!(base.avg_turn_ms, 2000);
+        assert_eq!(base.avg_turn_ms, 1500); // cancelled turn's unwind tail stays out of the average
         // Model = most frequent across merged turns (2×m2 beats 1×m1).
         assert_eq!(base.model, "m2");
     }
@@ -670,7 +678,7 @@ mod tests {
         assert_eq!(m.total_tool_calls, 1);
         assert_eq!(m.tool_breakdown.get("shell"), Some(&1));
         assert_eq!(m.tool_fail_rate, 0.0);
-        assert_eq!(m.avg_turn_ms, 1000);
+        assert_eq!(m.avg_turn_ms, 0); // every turn cancelled — no honest sample
         assert_eq!(m.p50_turn_ms, 1000);
     }
 
@@ -713,7 +721,7 @@ mod tests {
         }
         assert_eq!(m.total_turns, 5);
         assert_eq!(m.total_duration_ms, 15000);
-        assert_eq!(m.avg_turn_ms, 3000);
+        assert_eq!(m.avg_turn_ms, 2500); // cancelled turn excluded
         assert_eq!(m.p50_turn_ms, 3000);
     }
 
