@@ -180,6 +180,11 @@ pub(crate) fn build_turn_metrics(ctx: &TurnContext) -> TurnMetrics {
         .as_ref()
         .and_then(|u| u.cache_read_tokens)
         .unwrap_or(0) as u64;
+    let cache_creation_tokens = ctx
+        .usage
+        .as_ref()
+        .and_then(|u| u.cache_creation_tokens)
+        .unwrap_or(0) as u64;
 
     let duration_ms = ctx.duration_ms;
 
@@ -199,6 +204,7 @@ pub(crate) fn build_turn_metrics(ctx: &TurnContext) -> TurnMetrics {
     turn.tool_duration_ms = ctx.tool_duration_ms;
     turn.input_tokens = input_tokens;
     turn.cache_read_tokens = cache_read_tokens;
+    turn.cache_creation_tokens = cache_creation_tokens;
     turn.output_tokens = output_tokens;
     turn.thinking_tokens = thinking_tokens;
     turn.thinking_bytes = ctx.thinking_bytes;
@@ -296,6 +302,7 @@ mod tests {
                 total_tokens: Some(800),
                 reasoning_tokens: None,
                 cache_read_tokens: None,
+                cache_creation_tokens: None,
             }),
             full_text_len: 1024,
             has_thinking: false,
@@ -347,7 +354,7 @@ mod tests {
     }
 
     /// Per-call cache reads land in the turn record so context peaks are
-    /// reconstructable as `input_tokens + cache_read_tokens`.
+    /// reconstructable as `input_tokens + cache_read_tokens + cache_creation_tokens`.
     #[test]
     fn build_turn_metrics_carries_cache_read_tokens() {
         let mut ctx = make_ctx(1, RunOutcome::Completed, vec![]);
@@ -357,10 +364,12 @@ mod tests {
             total_tokens: Some(110),
             reasoning_tokens: None,
             cache_read_tokens: Some(4200),
+            cache_creation_tokens: Some(900),
         });
         let turn = build_turn_metrics(&ctx);
         assert_eq!(turn.input_tokens, 100);
         assert_eq!(turn.cache_read_tokens, 4200);
+        assert_eq!(turn.cache_creation_tokens, 900);
     }
 
     #[test]
@@ -454,6 +463,7 @@ mod tests {
             total_tokens: None,
             reasoning_tokens: None,
             cache_read_tokens: None,
+            cache_creation_tokens: None,
         });
         let turn = build_turn_metrics(&ctx);
         assert_eq!(turn.input_tokens, 100);

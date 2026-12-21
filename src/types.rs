@@ -59,10 +59,19 @@ pub struct TurnMetrics {
     pub input_tokens: u64,
     pub output_tokens: u64,
     /// Prompt tokens served from the provider's prefix cache. Context
-    /// footprint of the call ≈ `input_tokens + cache_read_tokens` — that sum
-    /// is how per-call context peaks are reconstructed from a session ledger.
+    /// footprint of the call ≈ `input_tokens + cache_read_tokens +
+    /// cache_creation_tokens` — that sum is how per-call context peaks are
+    /// reconstructed from a session ledger. (Anthropic's `input_tokens`
+    /// excludes both cache buckets; OpenAI's `prompt_tokens` includes the
+    /// cached part, so the sum is an upper bound there.)
     #[serde(default)]
     pub cache_read_tokens: u64,
+    /// Prompt tokens written into the provider prefix cache on this turn
+    /// (Anthropic `cache_creation_input_tokens`). Billed at the cache-write
+    /// rate, which is higher than plain input; zero on providers with an
+    /// implicit cache and on sessions recorded before the field existed.
+    #[serde(default)]
+    pub cache_creation_tokens: u64,
     #[serde(default)]
     pub thinking_tokens: u64,
     /// Byte length of reasoning/thinking content (always available, even when
@@ -118,6 +127,7 @@ impl TurnMetrics {
             input_tokens: 0,
             output_tokens: 0,
             cache_read_tokens: 0,
+            cache_creation_tokens: 0,
             thinking_tokens: 0,
             thinking_bytes: 0,
             model,
@@ -155,9 +165,14 @@ pub struct SessionMetrics {
     /// Cache-hit input, summed separately (missing until 2026-12-05: turn
     /// rows carried it while the session total silently dropped it — the
     /// P1-vs-P3 token comparison noticed a 10x gap). A call's input footprint
-    /// is `total_input_tokens + total_cache_read_tokens`.
+    /// is `total_input_tokens + total_cache_read_tokens +
+    /// total_cache_creation_tokens`.
     #[serde(default)]
     pub total_cache_read_tokens: u64,
+    /// Cache-write input, summed across turns. A call's full input footprint
+    /// is `total_input_tokens + total_cache_read_tokens + total_cache_creation_tokens`.
+    #[serde(default)]
+    pub total_cache_creation_tokens: u64,
     pub total_output_tokens: u64,
     #[serde(default)]
     pub total_thinking_tokens: u64,
@@ -226,6 +241,7 @@ impl SessionMetrics {
             model,
             total_input_tokens: 0,
             total_cache_read_tokens: 0,
+            total_cache_creation_tokens: 0,
             total_output_tokens: 0,
             total_thinking_tokens: 0,
             total_thinking_bytes: 0,
@@ -259,6 +275,7 @@ impl SessionMetrics {
         self.total_turns += 1;
         self.total_input_tokens += turn.input_tokens;
         self.total_cache_read_tokens += turn.cache_read_tokens;
+        self.total_cache_creation_tokens += turn.cache_creation_tokens;
         self.total_output_tokens += turn.output_tokens;
         self.total_thinking_tokens += turn.thinking_tokens;
         self.total_thinking_bytes += turn.thinking_bytes;
@@ -297,7 +314,7 @@ impl SessionMetrics {
             .filter(|t| !matches!(t.outcome, TurnOutcome::Cancelled))
             .map(|t| (t.duration_ms, 1u64))
             .fold((0u64, 0u64), |(a, x), (b, y)| (a + b, x + y));
-        self.avg_turn_ms = if cnt > 0 { dur / cnt } else { 0 };
+        self.avg_turn_ms = dur.checked_div(cnt).unwrap_or(0);
 
         // Update model to the most frequently used one
         {
@@ -382,6 +399,7 @@ impl SessionMetrics {
     fn rebuild_aggregates(&mut self) {
         self.total_input_tokens = 0;
         self.total_cache_read_tokens = 0;
+        self.total_cache_creation_tokens = 0;
         self.total_output_tokens = 0;
         self.total_thinking_tokens = 0;
         self.total_thinking_bytes = 0;
@@ -537,6 +555,24 @@ mod tests {
         assert_eq!(s.total_cache_read_tokens, 5300, "rebuild keeps cache too");
     }
 
+    #[test]
+    fn session_totals_carry_cache_creation_tokens() {
+        let mut s = SessionMetrics::new("s".into(), "".into(), "m".into());
+        let mut t = turn(1, "2026-12-21T12:00:00Z", 1000, "m");
+        t.cache_creation_tokens = 12_000;
+        s.append_turn(t);
+        let mut t2 = turn(2, "2026-12-21T12:01:00Z", 1000, "m");
+        t2.cache_creation_tokens = 3_000;
+        s.append_turn(t2);
+        assert_eq!(s.total_cache_creation_tokens, 15_000);
+        let mut other = SessionMetrics::new("s".into(), "".into(), "m".into());
+        let mut t3 = turn(3, "2026-12-21T12:02:00Z", 1000, "m");
+        t3.cache_creation_tokens = 500;
+        other.append_turn(t3);
+        s.merge_turns(&other);
+        assert_eq!(s.total_cache_creation_tokens, 15_500);
+    }
+
     /// Helper: one turn with the given number/timestamp/duration/model.
     fn turn(n: u32, at: &str, dur: u64, model: &str) -> TurnMetrics {
         let mut t = TurnMetrics::new(
@@ -656,6 +692,7 @@ mod tests {
             thinking_tokens: 0,
             thinking_bytes: 0,
             cache_read_tokens: 0,
+            cache_creation_tokens: 0,
             model: "claude-sonnet".to_string(),
             tool_call_count: 1,
             tools_used: vec!["shell".to_string()],
@@ -703,6 +740,7 @@ mod tests {
                 thinking_tokens: 0,
                 thinking_bytes: 0,
                 cache_read_tokens: 0,
+                cache_creation_tokens: 0,
                 model: "claude-sonnet".to_string(),
                 tool_call_count: 1,
                 tools_used: vec!["shell".to_string()],
@@ -747,6 +785,7 @@ mod tests {
             thinking_tokens: 0,
             thinking_bytes: 43,
             cache_read_tokens: 0,
+            cache_creation_tokens: 0,
             model: "mimo-v2.5-pro".to_string(),
             tool_call_count: 0,
             tools_used: vec![],
@@ -777,6 +816,7 @@ mod tests {
             thinking_tokens: 0,
             thinking_bytes: 86,
             cache_read_tokens: 0,
+            cache_creation_tokens: 0,
             model: "mimo-v2.5-pro".to_string(),
             tool_call_count: 0,
             tools_used: vec![],
