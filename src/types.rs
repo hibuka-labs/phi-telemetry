@@ -485,6 +485,9 @@ pub fn run_outcome_to_turn_outcome(
         agent_base::RunOutcome::Failed { .. } => TurnOutcome::Error,
         agent_base::RunOutcome::Cancelled => TurnOutcome::Cancelled,
         agent_base::RunOutcome::MaxTurnsExceeded { .. } => TurnOutcome::MaxTurns,
+        // Stopped (guard graceful stop) is neither completed nor an error;
+        // it lands beside Cancelled as a non-error non-verified turn.
+        agent_base::RunOutcome::Stopped { .. } => TurnOutcome::Cancelled,
     }
 }
 
@@ -496,6 +499,7 @@ pub fn run_outcome_to_session_outcome(outcome: &agent_base::RunOutcome) -> Sessi
         agent_base::RunOutcome::Failed { .. } => SessionOutcome::Failed,
         agent_base::RunOutcome::Cancelled => SessionOutcome::Cancelled,
         agent_base::RunOutcome::MaxTurnsExceeded { .. } => SessionOutcome::MaxTurns,
+        agent_base::RunOutcome::Stopped { .. } => SessionOutcome::Cancelled,
     }
 }
 
