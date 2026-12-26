@@ -4,6 +4,40 @@ All notable changes to phi-telemetry.
 
 ## [Unreleased]
 
+## [0.10.2] - 2026-12-26
+
+### Added
+- **Cache-creation tokens ride the turn and the session.** The provider's
+  cache-creation accounting now reaches the collector, so a turn's cost
+  carries what the cache was built with, not only what was read.
+
+### Fixed
+- **A cancelled turn no longer taxes the turn average.** The unwind tail of
+  a cancelled turn is not turn cost, so cancelled turns leave the
+  turn-average alone instead of dragging it down.
+
+### Changed
+- **`RunOutcome::Stopped` maps to `cancelled`.** The framework's graceful
+  stop (the guard's final-warning turn) is neither completed nor an error:
+  it lands beside `Cancelled` as a non-error, non-verified turn, in both the
+  turn and the session outcome maps.
+
+## [0.10.1] - 2026-12-25
+
+### Added
+- **Provider cache reads are recorded on every turn.** The turn metrics
+  carry the provider's cache-read tokens, so a cached turn is visible as
+  cache work rather than as a silent zero.
+- **Withheld and churn counts ride the turn custom map.** The two counters
+  the engine already keeps — withheld output and tool churn — are now
+  visible to the collector through the same extension point the product
+  already uses for its own counters.
+
+### Fixed
+- **Cache-read tokens reach the session totals.** The session total
+  previously missed the per-turn cache reads, so the session sum and the
+  turn sums disagreed.
+
 ## [0.10.0] - 2026-11-20
 
 ### Added
